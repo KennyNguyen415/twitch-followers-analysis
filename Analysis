@@ -1,0 +1,152 @@
+# =============================================================================
+# Predicting Twitch Follower Count from Stream Performance Metrics
+# Author: Kenny Nguyen
+# Date:   2025-11-25
+# Course: DATA101 — Project 3
+#
+# Research Question:
+#   Can stream performance metrics predict the number of followers
+#   a Twitch streamer has?
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 0. Setup
+# -----------------------------------------------------------------------------
+library(car)
+library(dplyr)
+library(tidyverse)
+
+# -----------------------------------------------------------------------------
+# 1. Load & Explore Data
+# -----------------------------------------------------------------------------
+twitch <- read.csv("data/twitchdata-update.csv")
+
+# Inspect column names (note: originally capitalized)
+colnames(twitch)
+
+# Lowercase all column names for consistency
+names(twitch) <- tolower(names(twitch))
+colnames(twitch)
+
+# -----------------------------------------------------------------------------
+# 2. Select & Rename Variables
+# -----------------------------------------------------------------------------
+# Keep only the variables relevant to the research question
+twitch1 <- twitch |>
+  select(followers, peak.viewers, stream.time.minutes., watch.time.minutes., average.viewers)
+
+head(twitch1)
+
+# Rename columns to replace dots with underscores for readability
+twitch2 <- twitch1 |>
+  rename(
+    peak_viewers    = peak.viewers,
+    stream_time_min = stream.time.minutes.,
+    watch_time_min  = watch.time.minutes.,
+    avg_viewers     = average.viewers
+  )
+
+head(twitch2)
+
+# -----------------------------------------------------------------------------
+# 3. Exploratory Data Analysis
+# -----------------------------------------------------------------------------
+# Check variable types
+str(twitch2)
+
+# Check for missing values
+colSums(is.na(twitch2))
+
+# Five-number summary for all variables
+summary(twitch2)
+
+# Mean summary across key metrics
+twitch_summary <- twitch2 |>
+  summarise(
+    avg_peak      = mean(peak_viewers),
+    avg_watch     = mean(watch_time_min),
+    avg_followers = mean(followers),
+    avg_stream    = mean(stream_time_min)
+  )
+
+head(twitch_summary)
+
+# Pivot to long format for faceted visualisation
+twitch_long <- twitch2 |>
+  pivot_longer(
+    cols      = c(peak_viewers, watch_time_min, avg_viewers, stream_time_min),
+    names_to  = "metric",
+    values_to = "value"
+  )
+
+head(twitch_long)
+
+# Facet plot: each metric vs follower count with trend line
+plot <- twitch_long |>
+  ggplot(aes(x = value, y = followers)) +
+  geom_point(alpha = 0.6, color = "#86a7bf") +
+  geom_smooth(color = "#b01a1a") +
+  facet_wrap(~ metric, scales = "free_x") +
+  labs(
+    title    = "Stream Metrics vs Total Followers",
+    subtitle = "Top 1000 Twitch streamers (2019)",
+    x        = "Value",
+    y        = "Followers",
+    caption  = "Source: sullygnome.com"
+  ) +
+  theme_minimal()
+
+plot
+
+# -----------------------------------------------------------------------------
+# 4. Multiple Linear Regression
+# -----------------------------------------------------------------------------
+# Model: followers ~ peak_viewers + stream_time_min + watch_time_min + avg_viewers
+multiple_model <- lm(
+  followers ~ peak_viewers + stream_time_min + watch_time_min + avg_viewers,
+  data = twitch2
+)
+
+multiple_model
+
+# Full summary: coefficients, standard errors, t-values, p-values, R²
+summary(multiple_model)
+
+# -----------------------------------------------------------------------------
+# 5. Model Diagnostics
+# -----------------------------------------------------------------------------
+
+# --- 5a. Linearity — Component + Residual plots ---
+crPlots(multiple_model)
+
+# --- 5b. Independence — Residuals vs. Observation Order ---
+plot(
+  resid(multiple_model),
+  type = "b",
+  main = "Residuals vs Order",
+  ylab = "Residuals"
+)
+abline(h = 0, lty = 2)
+
+# --- 5c. Core diagnostic plots (2×2 grid) ---
+#   - Residuals vs Fitted  (linearity / homoscedasticity)
+#   - Q-Q plot             (normality of residuals)
+#   - Scale-Location       (homoscedasticity)
+#   - Residuals vs Leverage (influential points)
+par(mfrow = c(2, 2))
+plot(multiple_model)
+par(mfrow = c(1, 1))
+
+# --- 5d. Multicollinearity — Correlation matrix among predictors ---
+cor(
+  twitch2[, c("peak_viewers", "stream_time_min", "watch_time_min", "avg_viewers")],
+  use = "complete.obs"
+)
+
+# -----------------------------------------------------------------------------
+# 6. Model Fit — RMSE
+# -----------------------------------------------------------------------------
+residuals_multiple <- resid(multiple_model)
+
+rmse_multiple <- sqrt(mean(residuals_multiple^2))
+rmse_multiple
